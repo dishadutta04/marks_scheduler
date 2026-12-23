@@ -1,0 +1,483 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title> Exam Marks Upload Window Scheduler</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <div class="brand-badge">MK</div>
+        <div>
+          <h1>Exam Marks Upload Window Scheduler</h1>
+          <p> Prototype · Holiday-Aware, Workload-Balanced, Conflict-Explained Scheduling</p>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <select id="scenarioSelect" class="scenario-select" title="Load a sample scenario"></select>
+        <button id="btnQuickConfigure" class="btn btn-accent" type="button">+ Configure Data</button>
+        <button id="btnResetScenario" class="btn btn-ghost-white" type="button">Reset Scenario</button>
+        <button id="btnExportCsv" class="btn btn-ghost-white" type="button">Export CSV</button>
+        <button id="btnRegenerate" class="btn btn-light" type="button">↻ Generate Schedule</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <section id="statusBanner" class="status-banner"></section>
+    <section id="kpiGrid" class="kpi-grid"></section>
+
+    <nav class="tabs" role="tablist">
+      <button class="tab-btn active" data-tab="schedule" role="tab">
+        Schedule Views
+      </button>
+      <button class="tab-btn" data-tab="conflicts" role="tab">
+        Conflicts &amp; Decisions <span id="conflictTabBadge" class="tab-badge">0</span>
+      </button>
+      <button class="tab-btn" data-tab="config" role="tab">
+        Configure Data <span id="configTabBadge" class="tab-badge">0</span>
+
+    </nav>
+
+    <!-- TAB 1: SCHEDULE VIEWS -->
+    <section id="tab-schedule" class="tab-panel active">
+      <div class="toolbar">
+        <div class="segmented" role="group" aria-label="Schedule view mode">
+          <button class="seg-btn active" data-view="class">Class-Section View</button>
+          <button class="seg-btn" data-view="teacher">Teacher View</button>
+          <button class="seg-btn" data-view="gantt">Calendar / Gantt Timeline</button>
+        </div>
+        <div class="filters">
+          <input id="filterSearch" class="input" type="search" placeholder="Search subject, class, teacher…" />
+          <select id="filterClass" class="select"><option value="">All Classes</option></select>
+          <select id="filterTeacher" class="select"><option value="">All Teachers</option></select>
+          <select id="filterStatus" class="select">
+            <option value="">All Statuses</option>
+            <option value="overlapped">Overlapped</option>
+            <option value="separated">Separated / Delayed</option>
+            <option value="compressed">Compressed</option>
+            <option value="late">Exceeds Deadline</option>
+          </select>
+        </div>
+      </div>
+      <div id="scheduleContent"></div>
+    </section>
+
+    <!-- TAB 2: CONFLICTS & DECISIONS -->
+    <section id="tab-conflicts" class="tab-panel">
+      <div id="conflictsContent"></div>
+    </section>
+
+    <!-- TAB 3: CONFIGURE DATA -->
+    <section id="tab-config" class="tab-panel">
+      <!-- Data Setup & Bulk Tools Toolbar -->
+      <div class="data-toolbar">
+        <div class="data-toolbar-info">
+          <h3>Manage School Data from the Front End</h3>
+          <p>Add/edit entries manually below, import CSV sheets in bulk, back up/restore JSON workspaces, or start from a blank slate.</p>
+        </div>
+        <div class="data-toolbar-actions">
+          <button id="btnOpenCsvImport" class="btn btn-primary btn-sm" type="button">↑ Import CSV</button>
+          <button id="btnExportJson" class="btn btn-outline btn-sm" type="button">↓Download Data</button>
+          <button id="btnTriggerJsonImport" class="btn btn-outline btn-sm" type="button">↑Upload Data </button>
+          <input id="jsonFileInput" type="file" accept=".json,application/json" style="display:none;" />
+          <button id="btnOpenClearModal" class="btn btn-danger btn-sm" type="button">Start Blank</button>
+        </div>
+      </div>
+
+      <div class="config-grid">
+        <!-- Global Settings -->
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h3 class="card-title">Scheduler Settings &amp; Preferred Deadline</h3>
+              <p class="card-subtitle">Changes immediately save to SQLite and regenerate upload windows.</p>
+            </div>
+          </div>
+          <div class="card-body">
+            <form id="configForm">
+              <div class="form-grid">
+                <div class="field">
+                  <label for="cfgDeadline">Preferred Deadline</label>
+                  <input id="cfgDeadline" class="input mono" type="date" required />
+                </div>
+                <div class="field">
+                  <label for="cfgThreshold">Max Overlap Students Threshold</label>
+                  <input id="cfgThreshold" class="input mono" type="number" min="1" max="2000" required />
+                </div>
+                <div class="field">
+                  <label for="cfgStrategy">Ordering Strategy</label>
+                  <select id="cfgStrategy" class="select">
+                    <option value="auto_best">Auto Best (Multi-Heuristic)</option>
+                    <option value="least_slack_first">Least Slack First</option>
+                    <option value="earliest_exam_first">Earliest Exam First</option>
+                    <option value="largest_load_first">Largest Load First</option>
+                    <option value="teacher_subject_grouped">Teacher-Subject Grouped</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="cfgDailyCap">Default Daily Scripts / Teacher</label>
+                  <input id="cfgDailyCap" class="input mono" type="number" min="1" max="500" />
+                </div>
+                <div class="field">
+                  <label for="cfgCutoff">Morning Exam End Cutoff</label>
+                  <input id="cfgCutoff" class="input mono" type="time" />
+                </div>
+              </div>
+
+              <div class="field" style="margin-top:14px;">
+                <label>Non-Working Days of Week (click to toggle off-days in red)</label>
+                <div id="weekdayChips" class="weekday-chips"></div>
+              </div>
+
+              <div style="margin-top:14px; display:flex; flex-direction:column; gap:8px;">
+                <label class="checkbox-row">
+                  <input id="cfgCompression" type="checkbox" />
+                  Enable controlled deadline compression (shorten down to min_allowed_days if needed)
+                </label>
+                <label class="checkbox-row">
+                  <input id="cfgSameDay" type="checkbox" />
+                  Allow same-day upload start for morning exams ending on/before cutoff
+                </label>
+                <label class="checkbox-row">
+                  <input id="cfgDiffSubject" type="checkbox" />
+                  Allow same teacher to overlap different subjects (still capped by threshold)
+                </label>
+                <label class="checkbox-row">
+                  <input id="cfgEnforceCap" type="checkbox" />
+                  Enforce minimum days based on student_count / daily_capacity
+                </label>
+              </div>
+
+              <div style="margin-top:16px; display:flex; gap:8px;">
+                <button class="btn btn-primary" type="submit">Save Settings &amp; Re-Schedule</button>
+              </div>
+            </form>
+          </div>
+        </div>
+
+        <!-- Holidays -->
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h3 class="card-title">School Holiday Calendar</h3>
+              <p class="card-subtitle">Active marks-upload days are never placed on holidays or weekly offs.</p>
+            </div>
+            <button id="btnImportHolidaysQuick" class="btn btn-outline btn-sm" type="button">↑ CSV</button>
+          </div>
+          <div class="card-body">
+            <form id="holidayForm" class="inline-form">
+              <div class="field" style="flex:0 0 145px;">
+                <label for="holDate">Date</label>
+                <input id="holDate" class="input mono" type="date" required />
+              </div>
+              <div class="field" style="flex:1; min-width:150px;">
+                <label for="holName">Holiday Name</label>
+                <input id="holName" class="input" type="text" placeholder="e.g., Founder's Day" required />
+              </div>
+              <div class="field" style="flex:0 0 115px;">
+                <label for="holKind">Type</label>
+                <select id="holKind" class="select">
+                  <option value="School">School</option>
+                  <option value="National">National</option>
+                  <option value="Festival">Festival</option>
+                  <option value="Exam Break">Exam Break</option>
+                </select>
+              </div>
+              <button class="btn btn-primary" type="submit">+ Add</button>
+            </form>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>Date</th><th>Holiday</th><th>Type</th><th>Actions</th></tr></thead>
+                <tbody id="holidaysTableBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Teachers -->
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h3 class="card-title">Teachers &amp; Examiners</h3>
+            <p class="card-subtitle">Manage faculty responsible for answer-sheet checking and marks upload.</p>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button id="btnImportTeachersQuick" class="btn btn-outline btn-sm" type="button">↑ Import CSV</button>
+            <button id="btnAddTeacher" class="btn btn-primary btn-sm" type="button">+ Add Teacher</button>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Code</th><th>Name</th><th>Department</th><th>Daily Script Cap</th><th>Assigned Exams</th><th>Actions</th>
+              </tr>
+            </thead>
+            <tbody id="teachersTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Exams Datesheet -->
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h3 class="card-title">Examination Datesheet Entries</h3>
+            <p class="card-subtitle">Configure class-sections, subjects, exam timings, student counts, and per-subject working-day limits. Use Duplicate for rapid multi-section setup.</p>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button id="btnImportExamsQuick" class="btn btn-outline btn-sm" type="button">↑ Import CSV</button>
+            <button id="btnAddExam" class="btn btn-primary btn-sm" type="button">+ Add Exam Entry</button>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Class-Section</th><th>Subject</th><th>Exam Date</th><th>Timing</th>
+                <th>Teacher</th><th>Students</th><th>Min / Max Days</th><th>Actions</th>
+              </tr>
+            </thead>
+            <tbody id="examsTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+   
+  <!-- Teacher Modal -->
+  <div id="teacherModal" class="modal-backdrop">
+    <div class="modal">
+      <div class="modal-header">
+        <h3 id="teacherModalTitle">Add Teacher</h3>
+        <button class="btn btn-outline btn-sm" type="button" data-close="teacherModal">✕</button>
+      </div>
+      <form id="teacherForm">
+        <div class="modal-body">
+          <input id="tId" type="hidden" />
+          <div class="form-grid" style="grid-template-columns:1fr 1fr;">
+            <div class="field" style="grid-column:1 / -1;">
+              <label for="tName">Full Name</label>
+              <input id="tName" class="input" type="text" required />
+            </div>
+            <div class="field">
+              <label for="tCode">Employee Code</label>
+              <input id="tCode" class="input mono" type="text" placeholder="T-106" />
+            </div>
+            <div class="field">
+              <label for="tDept">Department</label>
+              <input id="tDept" class="input" type="text" placeholder="Mathematics" />
+            </div>
+            <div class="field" style="grid-column:1 / -1;">
+              <label for="tCap">Daily Script Capacity Override (0 = use global default)</label>
+              <input id="tCap" class="input mono" type="number" min="0" max="500" value="0" />
+            </div>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button class="btn btn-outline" type="button" data-close="teacherModal">Cancel</button>
+          <button class="btn btn-primary" type="submit">Save Teacher</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Holiday Edit Modal -->
+  <div id="holidayModal" class="modal-backdrop">
+    <div class="modal" style="max-width:440px;">
+      <div class="modal-header">
+        <h3>Edit Holiday</h3>
+        <button class="btn btn-outline btn-sm" type="button" data-close="holidayModal">✕</button>
+      </div>
+      <form id="holidayEditForm">
+        <div class="modal-body">
+          <input id="heId" type="hidden" />
+          <div class="form-grid" style="grid-template-columns:1fr;">
+            <div class="field">
+              <label for="heDate">Date</label>
+              <input id="heDate" class="input mono" type="date" required />
+            </div>
+            <div class="field">
+              <label for="heName">Holiday Name</label>
+              <input id="heName" class="input" type="text" required />
+            </div>
+            <div class="field">
+              <label for="heKind">Type</label>
+              <select id="heKind" class="select">
+                <option value="School">School</option>
+                <option value="National">National</option>
+                <option value="Festival">Festival</option>
+                <option value="Exam Break">Exam Break</option>
+              </select>
+            </div>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button class="btn btn-outline" type="button" data-close="holidayModal">Cancel</button>
+          <button class="btn btn-primary" type="submit">Update Holiday</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Exam Modal -->
+  <div id="examModal" class="modal-backdrop">
+    <div class="modal">
+      <div class="modal-header">
+        <h3 id="examModalTitle">Add Exam Entry</h3>
+        <button class="btn btn-outline btn-sm" type="button" data-close="examModal">✕</button>
+      </div>
+      <form id="examForm">
+        <div class="modal-body">
+          <input id="eId" type="hidden" />
+          <div class="form-grid" style="grid-template-columns:1fr 1fr;">
+            <div class="field">
+              <label for="eClass">Class-Section</label>
+              <input id="eClass" class="input" type="text" placeholder="e.g., 10-A" required />
+            </div>
+            <div class="field">
+              <label for="eSubject">Subject</label>
+              <input id="eSubject" class="input" type="text" placeholder="e.g., Mathematics" required />
+            </div>
+            <div class="field">
+              <label for="eDate">Exam Date</label>
+              <input id="eDate" class="input mono" type="date" required />
+            </div>
+            <div class="field">
+              <div style="display:flex;justify-content:space-between;align-items:center;">
+                <label for="eTeacher">Teacher / Examiner</label>
+                <button id="btnInlineAddTeacher" class="inline-link" type="button">+ New Teacher</button>
+              </div>
+              <select id="eTeacher" class="select" required></select>
+            </div>
+            <div class="field">
+              <label for="eStart">Start Time</label>
+              <input id="eStart" class="input mono" type="time" value="09:00" required />
+            </div>
+            <div class="field">
+              <label for="eEnd">End Time</label>
+              <input id="eEnd" class="input mono" type="time" value="12:00" required />
+            </div>
+            <div class="field">
+              <label for="eStudents">Student Count</label>
+              <input id="eStudents" class="input mono" type="number" min="1" max="1000" value="35" required />
+            </div>
+            <div class="field" style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+              <div class="field">
+                <label for="eMinDays">Min Days</label>
+                <input id="eMinDays" class="input mono" type="number" min="1" max="60" value="1" required />
+              </div>
+              <div class="field">
+                <label for="eMaxDays">Max Days</label>
+                <input id="eMaxDays" class="input mono" type="number" min="1" max="60" value="3" required />
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button class="btn btn-outline" type="button" data-close="examModal">Cancel</button>
+          <button id="btnSaveAndAddAnother" class="btn btn-outline" type="button">Save &amp; Add Another Section</button>
+          <button class="btn btn-primary" type="submit">Save Exam Entry</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Bulk CSV Import Modal -->
+  <div id="csvImportModal" class="modal-backdrop">
+    <div class="modal" style="max-width:660px;">
+      <div class="modal-header">
+        <h3>Bulk Import Data from CSV</h3>
+        <button class="btn btn-outline btn-sm" type="button" data-close="csvImportModal">✕</button>
+      </div>
+      <form id="csvImportForm">
+        <div class="modal-body">
+          <div class="form-grid" style="grid-template-columns:1fr 1fr auto; align-items:end;">
+            <div class="field">
+              <label for="csvKind">Data Type</label>
+              <select id="csvKind" class="select">
+                <option value="exams">Examination Datesheet (Exams)</option>
+                <option value="teachers">Teachers / Examiners</option>
+                <option value="holidays">School Holidays</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="csvMode">Import Mode</label>
+              <select id="csvMode" class="select">
+                <option value="append">Append to existing rows</option>
+                <option value="replace">Replace existing rows</option>
+              </select>
+            </div>
+            <button id="btnDownloadCsvTemplate" class="btn btn-outline" type="button">↓ Sample CSV</button>
+          </div>
+
+          <div id="csvAutoTeacherWrap" style="margin-top:10px;">
+            <label class="checkbox-row" style="font-size:12.5px;">
+              <input id="csvAutoCreateTeachers" type="checkbox" checked />
+              Automatically create missing teachers referenced by <code>teacher_name</code>
+            </label>
+          </div>
+
+          <div class="field" style="margin-top:12px;">
+            <label for="csvFileInput">Upload a .csv file (or paste CSV content below)</label>
+            <input id="csvFileInput" class="input" type="file" accept=".csv,text/csv" />
+          </div>
+
+          <div class="field" style="margin-top:10px;">
+            <label for="csvTextArea">CSV Content <span id="csvHeadersHint" style="font-weight:400;color:var(--ink-soft);"></span></label>
+            <textarea id="csvTextArea" class="csv-textarea" placeholder="Paste CSV rows including the header line…" required></textarea>
+          </div>
+
+          <div id="csvImportSummary"></div>
+        </div>
+        <div class="modal-footer">
+          <button class="btn btn-outline" type="button" data-close="csvImportModal">Close</button>
+          <button class="btn btn-primary" type="submit">Validate &amp; Import CSV</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Start Blank / Clear Data Modal -->
+  <div id="clearModal" class="modal-backdrop">
+    <div class="modal" style="max-width:520px;">
+      <div class="modal-header">
+        <h3>Start Blank / Clear Existing Data</h3>
+        <button class="btn btn-outline btn-sm" type="button" data-close="clearModal">✕</button>
+      </div>
+      <div class="modal-body">
+        <p style="margin:0 0 12px;color:var(--ink-muted);font-size:13px;">
+          Choose how much sample data to wipe before entering your own school configuration from the UI. Your global deadline/threshold settings remain editable in the settings card.
+        </p>
+        <div class="choice-card-grid">
+          <div class="choice-card">
+            <div>
+              <h4>Clear Exams Only</h4>
+              <p>Removes all exam datesheet rows while keeping your teachers and holiday calendar intact.</p>
+            </div>
+            <button id="btnClearExamsOnly" class="btn btn-outline btn-sm" type="button">Clear Exams Only</button>
+          </div>
+          <div class="choice-card" style="border-color:#fca5a5;background:#fefafa;">
+            <div>
+              <h4 style="color:#991b1b;">Clear Everything</h4>
+              <p>Removes all teachers, holidays, and exams so you can build a completely fresh schedule.</p>
+            </div>
+            <button id="btnClearAll" class="btn btn-danger btn-sm" type="button">Clear Everything</button>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-outline" type="button" data-close="clearModal">Cancel</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toastContainer" class="toast-container"></div>
+  <script src="/static/app.js"></script>
+</body>
+</html>
